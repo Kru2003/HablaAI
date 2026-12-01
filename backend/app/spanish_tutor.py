@@ -1,11 +1,13 @@
-import os
-
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+load_dotenv()
+
 # 1. Create Gemini client
 client = genai.Client()
+
+MODEL_NAME = "gemini-3.1-flash-lite"
 
 # 2. Define the Spanish teacher's personality
 SYSTEM_INSTRUCTION = """
@@ -27,40 +29,29 @@ TEACHING RULES:
 8. Encourage the student to speak Spanish.
 """
 
-# Store active conversations in memory
-conversations = {}
+def get_tutor_response(message: str, history: list[dict]):
+    """Generate a response using previous messages retrieved from PostgreSQL"""
 
-# 3. Create a chat session
-def create_chat():
-    """Create a new Gemini conversation."""
-    return client.chats.create(
-        model="gemini-3.1-flash-lite",
+    gemini_history = [
+        types.Content(
+            role=item["role"],
+            parts=[types.Part.from_text(text=item["content"])],
+        )
+        for item in history
+    ]
+
+    chat = client.chats.create(
+        model=MODEL_NAME,
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             temperature=0.7,
         ),
+        history=gemini_history,
     )
-
-
-def get_tutor_response(message: str, conversation_id: str | None = None):
-    """Send a message to Gemini and return its response."""
-
-    # Reuse an existing conversation, or create a new one
-    if conversation_id and conversation_id in conversations:
-        chat = conversations[conversation_id]
-    else:
-        chat = create_chat()
-
-        # Use the supplied ID for an existing-but-unknown ID,
-        # otherwise generate a new ID.
-        import uuid
-
-        conversation_id = conversation_id or str(uuid.uuid4())
-        conversations[conversation_id] = chat
 
     response = chat.send_message(message)
 
-    return {
-        "conversation_id": conversation_id,
-        "reply": response.text,
-    }
+    if not response.text:
+        raise RuntimeError("Empty Response")
+
+    return response.text
